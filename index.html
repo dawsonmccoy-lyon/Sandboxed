@@ -48,7 +48,7 @@ const COLS=180,ROWS=104,TOTAL=COLS*ROWS,AMB=295.15,FIRE=695.15,MAXT=9999,NOT=NaN
 const MATS=[["Stone",1,"#9F9F9F"],["Sand",2,"#FECF8F"],["Water",3,"#2030D0"],["Steam",4,"#A0A0FF"],["Wood",5,"#BF9F3F"],["Fire",6,"#CDAA61"],["Ice",9,"#A5E8FF"],["Smoke",10,"#585A5C"],["Erase",0,"repeating-linear-gradient(45deg,#6a6e6f 0 2px,#151819 2px 5px)"],["Heat",7,"#E8642C"],["Cool",8,"#4FB5E8"]];
 const COLORS={0:[5,6,7],1:[159,159,159],2:[254,207,143],3:[32,48,208],4:[160,160,255],5:[191,159,63],6:[205,170,97],9:[165,232,255],10:[88,90,92]};
 const DENSITY={0:0,1:65535,2:200,3:100,4:1,5:65535,6:2,9:65535,10:1};
-const W={cells:new Uint8Array(TOTAL),heat:new Float32Array(TOTAL).fill(NOT),nextHeat:new Float32Array(TOTAL).fill(NOT),life:new Uint8Array(TOTAL),moved:new Uint8Array(TOTAL)};
+const W={cells:new Uint8Array(TOTAL),heat:new Float32Array(TOTAL).fill(NOT),nextHeat:new Float32Array(TOTAL).fill(NOT),life:new Uint16Array(TOTAL),moved:new Uint8Array(TOTAL)};
 let selected=2,paused=false,drawing=false,activeMat=2,last=null,pointer=null,cursor=null,brush=9,wheelAcc=0;
 let prevT=null,acc=0,toolAcc=0,tickN=0;
 const touch=new Uint8Array(TOTAL),TOOL_DELTA=20;
@@ -56,6 +56,7 @@ const STEP_MS=1000/30,MAX_TICKS_PER_FRAME=5;
 const BRUSH_MIN=1,BRUSH_MAX=39;
 const idx=(x,y)=>y*COLS+x;
 const fireLife=()=>120+Math.floor(Math.random()*50);
+const smokeLife=()=>250+Math.floor(Math.random()*20);
 const startTemp=m=>m===6?FIRE:m===4?395.15:m===9?245.15:m===10?615.15:AMB;
 function canDisplace(m,t){const k=W.cells[t];if(k===0)return true;return !W.moved[t]&&DENSITY[m]>DENSITY[k]}
 function swap(a,b){const mc=W.cells[a],dc=W.cells[b],mh=W.heat[a],dh=W.heat[b],ml=W.life[a],dl=W.life[b];
@@ -63,7 +64,7 @@ W.cells[b]=mc;W.heat[b]=mh;W.nextHeat[b]=mh;W.life[b]=ml;W.cells[a]=dc;W.heat[a]
 function fillCircle(cx,cy,d,m){const r=Math.floor(d/2),lim=d*d/4;for(let y=Math.max(0,cy-r);y<=Math.min(ROWS-1,cy+r);y++)for(let x=Math.max(0,cx-r);x<=Math.min(COLS-1,cx+r);x++){const dx=x-cx,dy=y-cy;if(dx*dx+dy*dy>lim)continue;const i=idx(x,y);
 if(m===0){if(W.cells[i]===0)continue;W.cells[i]=0;W.heat[i]=NOT;W.nextHeat[i]=NOT;W.life[i]=0}
 else if(m===7||m===8){if(W.cells[i]!==0)touch[i]=m}
-else if(W.cells[i]===0){W.cells[i]=m;W.heat[i]=startTemp(m);W.nextHeat[i]=W.heat[i];W.life[i]=m===6?fireLife():0}}}
+else if(W.cells[i]===0){W.cells[i]=m;W.heat[i]=startTemp(m);W.nextHeat[i]=W.heat[i];W.life[i]=m===6?fireLife():m===10?smokeLife():0}}}
 function seed(){
 for(let x=12;x<169;x++){W.cells[idx(x,96)]=1;W.cells[idx(x,97)]=1}
 for(let x=31;x<52;x++){const h=Math.max(1,Math.floor(7-Math.abs(x-41)*0.6));for(let y=96-h;y<96;y++)if(Math.random()>0.08)W.cells[idx(x,y)]=2}
@@ -82,15 +83,17 @@ W.heat=nxt;W.nextHeat=cur}
 function touchesWater(x,y){for(let dy=-1;dy<=1;dy++){const ny=y+dy;if(ny<0||ny>=ROWS)continue;for(let dx=-1;dx<=1;dx++){if(!dx&&!dy)continue;const nx=x+dx;if(nx<0||nx>=COLS)continue;if(W.cells[idx(nx,ny)]===3)return true}}return false}
 function touchesFire(x,y){return(x>0&&W.cells[idx(x-1,y)]===6)||(x<COLS-1&&W.cells[idx(x+1,y)]===6)||(y>0&&W.cells[idx(x,y-1)]===6)||(y<ROWS-1&&W.cells[idx(x,y+1)]===6)}
 function phases(){const ign=[],burn=[];for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){const i=idx(x,y),k=W.cells[i];
-if(k===3&&W.heat[i]>373)W.cells[i]=4;else if(k===4&&W.heat[i]<371)W.cells[i]=3;else if(k===3&&W.heat[i]<273.15)W.cells[i]=9;else if(k===9&&W.heat[i]>273.15)W.cells[i]=3;else if(k===10&&W.heat[i]>625)burn.push(i);else if(k===5&&(W.heat[i]>873||touchesFire(x,y)))ign.push(i)}
+if(k===3&&W.heat[i]>373)W.cells[i]=4;else if(k===4&&W.heat[i]<371)W.cells[i]=3;else if(k===3&&W.heat[i]<273.15)W.cells[i]=9;else if(k===9&&W.heat[i]>273.15)W.cells[i]=3;else if(k===5&&(W.heat[i]>873||touchesFire(x,y)))ign.push(i)}
 for(const i of ign){W.cells[i]=6;W.heat[i]=FIRE;W.life[i]=fireLife()}
 for(const i of burn){W.cells[i]=6;W.life[i]=fireLife()}}
-function tick(f){diffuse();W.moved.fill(0);phases();const ltr=f%2===0;
+function tick(f){diffuse();W.moved.fill(0);phases();
+for(let i=0;i<TOTAL;i++){if(W.cells[i]!==10)continue;if(W.life[i]>0)W.life[i]--;if(W.life[i]===0){W.cells[i]=0;W.heat[i]=NOT;W.nextHeat[i]=NOT}}
+const ltr=f%2===0;
 for(let y=ROWS-1;y>=0;y--){const s=ltr?0:COLS-1,e=ltr?COLS:-1,st=ltr?1:-1;
 for(let x=s;x!==e;x+=st){const i=idx(x,y),k=W.cells[i];if(k===0||W.moved[i])continue;
 if(k===6){if(W.life[i]>0)W.life[i]--;
 if(touchesWater(x,y)){W.cells[i]=0;W.heat[i]=NOT;W.nextHeat[i]=NOT;continue}
-if(W.life[i]===0){if(W.heat[i]<625)W.cells[i]=10;else{W.cells[i]=0;W.heat[i]=NOT;W.nextHeat[i]=NOT}continue}
+if(W.life[i]===0){if(W.heat[i]<625){W.cells[i]=10;W.life[i]=smokeLife()}else{W.cells[i]=0;W.heat[i]=NOT;W.nextHeat[i]=NOT}continue}
 const up=y>0?idx(x,y-1):-1;if(up>=0&&canDisplace(k,up)&&Math.random()<0.25)swap(i,up);continue}
 const down=y+1<ROWS?idx(x,y+1):-1,up=y-1>=0?idx(x,y-1):-1,side=Math.random()<0.5?-1:1;
 const s1=x+side>=0&&x+side<COLS?idx(x+side,y):-1,s2=x-side>=0&&x-side<COLS?idx(x-side,y):-1;
